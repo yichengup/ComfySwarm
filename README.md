@@ -12,7 +12,7 @@ From the release zip, unzip `ComfySwarm/` into `ComfyUI/custom_nodes/`; from sou
 pip install -r ComfyUI/custom_nodes/ComfySwarm/requirements.txt   # with ComfyUI's Python
 ```
 
-Restart ComfyUI. See [INSTALL.md](INSTALL.md) for step-by-step install and troubleshooting.
+注意看安装说明--Restart ComfyUI. See [INSTALL.md](INSTALL.md) for step-by-step install and troubleshooting.
 
 Requires ComfyUI ≥ 0.47 with frontend ≥ 1.60.
 
