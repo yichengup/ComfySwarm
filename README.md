@@ -1,6 +1,6 @@
 # ComfySwarm
 
-A chat panel for ComfyUI. A lead Claude agent and parallel builder agents build, run and iterate on
+A chat panel for ComfyUI. A lead DeepSeek agent and parallel builder agents build, run and iterate on
 workflows live on your canvas. Each agent has its own cursor, drawn inside the LiteGraph canvas.
 
 ## Install
