@@ -5,24 +5,33 @@ workflows live on your canvas. Each agent has its own cursor, drawn inside the L
 
 ## Install
 
+From the release zip, unzip `ComfySwarm/` into `ComfyUI/custom_nodes/`; from source,
+`git clone https://github.com/SyntaxDiffusion/ComfySwarm` there instead. Then:
+
 ```
-cd ComfyUI/custom_nodes
-git clone https://github.com/SyntaxDiffusion/ComfySwarm
-pip install -r ComfySwarm/requirements.txt   # with ComfyUI's Python
+pip install -r ComfyUI/custom_nodes/ComfySwarm/requirements.txt   # with ComfyUI's Python
 ```
+
+Restart ComfyUI. See [INSTALL.md](INSTALL.md) for step-by-step install and troubleshooting.
 
 Requires ComfyUI ≥ 0.47 with frontend ≥ 1.60.
 
 ## Sign in
 
-The agents run on Claude models only (Opus, Sonnet or Haiku, picked in the panel), through the
-[Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview). They need one of:
+The agents run on DeepSeek models (picked in the panel), through the
+[Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) pointed at DeepSeek's
+Anthropic-compatible endpoint.
 
-- **An Anthropic API key**: set `ANTHROPIC_API_KEY` in the environment ComfyUI starts from. Usage is billed to that key.
-- **Your Claude Code login**: if Claude Code is already signed in on this machine (`claude login`), the agents use it.
+Paste a DeepSeek API key into the panel's **API key** field and press **Save**. It is stored in
+`user/comfyswarm/config.json` on this machine, so every browser that opens the panel uses it, and
+it applies from the next request without restarting ComfyUI. Saving verifies the key against
+DeepSeek first, so a typo is rejected right away instead of failing silently later. Clearing the
+field and saving falls back to whatever credentials the machine already has (`ANTHROPIC_API_KEY`
+or a `claude login`); the panel never shows the key again, only its last four characters.
 
-The panel's routes have no authentication of their own. Anyone who can reach your ComfyUI server can start agents
-on your key or login, so keep ComfyUI on localhost or behind your own auth when you use `--listen`.
+The panel's routes have no authentication of their own. Anyone who can reach your ComfyUI server
+can replace the stored key and start agents on it, so keep ComfyUI on localhost or behind your own
+auth when you use `--listen`. The key travels over plain HTTP unless ComfyUI is served over TLS.
 
 ## Use
 

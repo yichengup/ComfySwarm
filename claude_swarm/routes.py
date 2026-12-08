@@ -11,6 +11,7 @@ import sys
 import aiohttp
 from aiohttp import web
 
+from . import config
 from .bridge import BrowserBridge
 from .catalog import Catalog
 from .history import encode_image
@@ -66,6 +67,38 @@ def setup(server) -> Swarm:
         workdir=workdir,
     )
     routes = server.routes
+    config_path = os.path.join(workdir, "config.json")
+    settings = config.load(config_path)
+    swarm.set_api_key(str(settings.get("api_key") or ""))
+
+    @routes.get("/claude/config")
+    async def get_config(request):
+        key = str(settings.get("api_key") or "")
+        return web.json_response({"configured": bool(key), "hint": f"…{key[-4:]}" if len(key) > 4 else ""})
+
+    @routes.post("/claude/config")
+    async def set_config(request):
+        body = await request.json()
+        key = str(body.get("api_key") or "").strip()
+        if key:
+            error = await verify_key(key)
+            if error:
+                return web.json_response({"error": error}, status=400)
+        settings["api_key"] = key
+        config.save(config_path, settings)
+        swarm.set_api_key(key)  # takes effect on the next request; no restart
+        return web.json_response({"ok": True, "configured": bool(key)})
+
+    async def verify_key(key: str) -> str | None:
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(config.MODELS_URL, headers={"Authorization": f"Bearer {key}"},
+                                       timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                    if resp.status == 200:
+                        return None
+                    return f"DeepSeek rejected that key ({resp.status}): {(await resp.text())[:200]}"
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            return f"Could not reach DeepSeek to verify the key: {e}"
 
     @routes.get("/claude/state")
     async def state(request):

@@ -26,6 +26,7 @@ from claude_agent_sdk import (
 from . import prompts
 from .bridge import BridgeError, BrowserBridge
 from .catalog import Catalog
+from .config import BASE_URL
 from .history import output_images, summarize
 from .regions import Region, RegionAllocator
 from .tools import SERVER_NAME, AgentContext, build_server, tool_names
@@ -39,8 +40,8 @@ MAX_BUFFER = 32 * 1024 * 1024  # image tool results pass through the CLI's JSON 
 
 @dataclass
 class Settings:
-    lead_model: str = "claude-opus-5-5"
-    builder_model: str = "claude-sonnet-5-5"
+    lead_model: str = "deepseek-flash"  # the vision-capable DeepSeek model; view_outputs needs image input
+    builder_model: str = "deepseek-flash"
     max_iterations: int = 3
     max_builders: int = 4
 
@@ -92,6 +93,8 @@ class Swarm:
         self._lead: AgentContext | None = None
         self._lead_client = None
         self._lead_model: str | None = None
+        self._lead_key: str | None = None
+        self._api_key: str | None = None
         self._builders: dict[str, BuilderRun] = {}
         self._clients: set = set()
         self._allocator = RegionAllocator(None)
@@ -139,12 +142,17 @@ class Swarm:
         self._builders.clear()
         self._emit({"kind": "reset"})
 
+    def set_api_key(self, key: str) -> None:
+        """Use the panel's key for the next agent sessions; empty falls back to the server's own credentials."""
+        self._api_key = key.strip() or None
+
     async def _drop_lead(self) -> None:
         if self._lead_client is not None:
             with suppress(Exception):
                 await self._lead_client.disconnect()
         self._lead_client = None
         self._lead_model = None
+        self._lead_key = None
 
     # ---- LeadOps (called by the lead's tools) ------------------------------
 
@@ -274,8 +282,13 @@ class Swarm:
                 return PermissionResultAllow()
             return PermissionResultDeny(message=f"{name} is not available inside the ComfyUI sandbox.")
 
+        env = {}
+        if self._api_key:
+            env = {"ANTHROPIC_BASE_URL": BASE_URL, "ANTHROPIC_AUTH_TOKEN": self._api_key}
+
         return ClaudeAgentOptions(
             model=model,
+            env=env,
             system_prompt=system_prompt,
             tools=[],
             mcp_servers={SERVER_NAME: server},
@@ -290,12 +303,15 @@ class Swarm:
 
     async def _ensure_lead(self):
         lead = self._lead_ctx()
+        if self._lead_client is not None and self._lead_key != self._api_key:
+            await self._drop_lead()  # a different key starts a fresh session
         if self._lead_client is None:
             server = build_server(lead, self._catalog, self._bridge, lead_ops=self)
             self._lead_client = self._factory(
                 options=self._options(lead, self.settings.lead_model, prompts.LEAD, server))
             await self._lead_client.connect()
             self._lead_model = self.settings.lead_model
+            self._lead_key = self._api_key
         elif self._lead_model != self.settings.lead_model:
             await self._lead_client.set_model(self.settings.lead_model)
             self._lead_model = self.settings.lead_model

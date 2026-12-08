@@ -108,7 +108,7 @@ async def test_lead_options_are_sandboxed(env):
     assert set(opts.mcp_servers) == {"comfy"}
     assert opts.allowed_tools == []  # every call goes through can_use_tool
     assert opts.max_buffer_size >= 16 * 1024 * 1024
-    assert opts.model == "claude-opus-5-5"
+    assert opts.model == "deepseek-flash"
     deny = await opts.can_use_tool("Bash", {}, None)
     allow = await opts.can_use_tool("mcp__comfy__spawn_builder", {}, None)
     assert isinstance(deny, PermissionResultDeny)
@@ -187,7 +187,7 @@ async def test_builders_run_and_report(env):
     assert res["builders"][0]["ok"] is True
     assert res["builders"][0]["summary"] == "node 5 KSampler; open: 5.model"
     builder = FakeClient.instances[-1]
-    assert builder.options.model == "claude-sonnet-5-5"
+    assert builder.options.model == "deepseek-flash"
     assert isinstance(await builder.options.can_use_tool("mcp__comfy__spawn_builder", {}, None), PermissionResultDeny)
     assert builder.queries == ["Your task:\nload sdxl"]
     assert builder.disconnected is True

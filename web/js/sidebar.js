@@ -6,11 +6,19 @@ import { renderMarkdown } from './markdown.js'
 
 const ICONS = { spawn_builder: '▶', message_builder: '↪', stop_builder: '■', tidy_canvas: '▦', queue_workflow: '⏵', wait_result: '⏳', view_outputs: '👁' }
 
-const MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
+// DeepSeek model ids. deepseek-flash is the only one that accepts images, so it is the default:
+// view_outputs feeds output pictures back to the lead.
+const MODELS = ['deepseek-flash', 'deepseek-v4-pro']
+
+// The key is stored on the ComfyUI server (user/comfyswarm/config.json), so every browser here uses it.
+const KEY_HINT = 'DeepSeek API key for this ComfyUI. Saved on the server and used by every browser that opens the panel.'
 const CSS = `
 .cs-root{display:flex;flex-direction:column;height:100%;font-size:13px;color:var(--fg-color,#ddd)}
 .cs-settings{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;padding:8px;border-bottom:1px solid var(--border-color,#444)}
 .cs-settings select,.cs-settings input{background:var(--comfy-input-bg,#222);color:inherit;border:1px solid var(--border-color,#444);border-radius:4px;padding:2px 4px}
+.cs-key{display:flex;gap:4px;min-width:0}.cs-key input{flex:1;min-width:0}
+.cs-key button{flex:none;padding:2px 8px;border-radius:4px;border:1px solid var(--border-color,#444);background:var(--comfy-menu-bg,#333);color:inherit;cursor:pointer}
+.cs-key button:disabled{opacity:.4;cursor:default}
 .cs-roster{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-bottom:1px solid var(--border-color,#444)}
 .cs-roster:empty{display:none}
 .cs-agent{display:flex;gap:6px;align-items:center;font-size:12px;min-width:0}
@@ -70,6 +78,26 @@ export class SwarmPanel {
 
   mount(container) {
     container.append(this.root)
+    this.loadKey().catch(() => {})
+  }
+
+  async loadKey() {
+    const res = await this.api.fetchApi('/claude/config')
+    const body = await res.json().catch(() => ({}))
+    this.apiKey.placeholder = body.configured ? `saved …${body.hint} — paste a new key to replace` : 'paste your DeepSeek API key'
+    this.clearKeyBtn.disabled = !body.configured
+  }
+
+  async saveKey(key = this.apiKey.value.trim()) {
+    const res = await this.post('/claude/config', { api_key: key })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      this.note(body.error ?? `Could not save the key (${res.status})`, 'cs-error')
+      return
+    }
+    this.apiKey.value = ''
+    this.note(body.configured ? 'API key saved. Agents use it from the next request.' : 'API key cleared. Agents fall back to this machine\'s own credentials.', 'cs-meta')
+    await this.loadKey().catch(() => {})
   }
 
   build() {
@@ -78,11 +106,15 @@ export class SwarmPanel {
       s.value = value
       return s
     }
-    this.leadModel = select(MODELS, 'claude-opus-5-5')
-    this.builderModel = select(MODELS, 'claude-sonnet-5-5')
+    this.leadModel = select(MODELS, MODELS[0])
+    this.builderModel = select(MODELS, MODELS[0])
     this.maxIter = el('input', { type: 'number', min: '0', max: '10', value: '3' })
     this.speed = select(['1', '2', '4', '0'], '1')
     this.speed.addEventListener('change', () => { this.cursors.speed = Number(this.speed.value) })
+    this.apiKey = el('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', title: KEY_HINT })
+    this.saveKeyBtn = el('button', { text: 'Save', title: 'Save this key for every browser on this ComfyUI', onclick: () => this.saveKey() })
+    this.clearKeyBtn = el('button', { text: 'Clear', title: 'Remove the saved key; agents fall back to this machine\'s own credentials', onclick: () => this.saveKey('') })
+    this.keyRow = el('div', { class: 'cs-key' }, [this.apiKey, this.saveKeyBtn, this.clearKeyBtn])
     this.roster = el('div', { class: 'cs-roster' })
     this.log = el('div', { class: 'cs-log' })
     this.input = el('textarea', { placeholder: 'Describe a workflow… (Ctrl+Enter to send)' })
@@ -103,6 +135,7 @@ export class SwarmPanel {
         el('label', { text: 'Builders' }), this.builderModel,
         el('label', { text: 'Re-runs' }), this.maxIter,
         el('label', { text: 'Cursor speed' }), this.speed,
+        el('label', { text: 'API key', title: KEY_HINT }), this.keyRow,
       ]),
       this.roster,
       this.log,
@@ -144,7 +177,10 @@ export class SwarmPanel {
     this.append(el('div', { class: 'cs-msg cs-user', text }))
     this.bubble = null
     this.setBusy(true)
-    const res = await this.post('/claude/chat', { text, client_id: this.api.clientId, settings: this.settings(), bounds: graphBounds(this.graph, makeSizeOf(this.app)) })
+    const res = await this.post('/claude/chat', {
+      text, client_id: this.api.clientId,
+      settings: this.settings(), bounds: graphBounds(this.graph, makeSizeOf(this.app)),
+    })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
       this.note(body.error ?? `Request failed (${res.status})`, 'cs-error')
@@ -295,7 +331,7 @@ export class SwarmPanel {
         this.toolResult(ev)
         break
       case 'turn_end':
-        if (lead && ev.cost_usd != null) this.note(`turn cost $${ev.cost_usd.toFixed(3)}`)
+        if (lead && ev.is_error) this.note(String(ev.result ?? 'The agent failed.').slice(0, 300), 'cs-error')
         break
       case 'error':
         this.note(ev.message, 'cs-error')
